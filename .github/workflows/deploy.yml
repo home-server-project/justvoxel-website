@@ -21,13 +21,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout website
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Checkout canonical documentation
         run: git clone --depth 1 --single-branch --branch main https://github.com/home-server-project/justvoxel.git _upstream
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install Markdown renderer
@@ -46,7 +46,7 @@ jobs:
             --releases-json "$RUNNER_TEMP/justvoxel-releases.json" \
             --output _site
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v4
+        uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
@@ -64,4 +64,4 @@ jobs:
     steps:
       - name: Deploy GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
