@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://justvoxel.org/sitemap.xml
