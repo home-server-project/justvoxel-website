@@ -22,6 +22,18 @@ python -m http.server 8000 --directory _site
 
 Visit http://localhost:8000/ for the homepage, http://localhost:8000/docs/ for documentation, and http://localhost:8000/releases/ for release history. Document and release navigation works without JavaScript. JavaScript highlights the active section while scrolling and adds keyboard controls to the screenshot gallery.
 
+## Homepage translations
+
+The homepage uses a single [index.html](index.html) with English copy for browsers that cannot load a translation. [i18n.js](i18n.js) uses the browser's language preferences on the first visit. The globe menu saves an explicit choice in local storage when available. Documentation, installation, edition, and release pages are synchronized separately.
+
+- When changing homepage copy, update its English text or attribute in [index.html](index.html) and the matching key in [locales/en.json](locales/en.json). Update that key in each of the other 20 dictionaries. Use the same keys in every dictionary and keep brand names, software identifiers, and technical values consistent with the product.
+- Bind new copy with `data-i18n` for direct text nodes or `data-i18n-alt`, `data-i18n-aria-label`, or `data-i18n-content` for attributes. Separate keys with spaces when direct text nodes are split by markup, in the order the text appears. Keep the markup in HTML. Screenshot links use `data-gallery-title-key` and an English `data-gallery-title` for the gallery title. Keep the `{title}` placeholder in `shots.enlarge` for the localized accessible label.
+- The artifact builder checks the locale inventory and verifies that every dictionary has exactly the homepage's bound keys, with nonempty string values. The Python tests also cover publication and link behavior. The standalone JavaScript tests use Node's built-in runner.
+
+```bash
+node --test scripts/test_homepage_i18n.cjs
+```
+
 ## Content and assets
 
 - `CATEGORIES` in [the site builder](scripts/build-install-guide.py) defines the public documentation allowlist, display names, and routes. The builder renders those files from the same upstream commit and copies repository-relative images referenced by the rendered Markdown. The canonical README, development documentation, and other repository files remain on GitHub. The ISO is hosted on SourceForge.

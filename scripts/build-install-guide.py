@@ -21,7 +21,15 @@ ROOT = Path(__file__).resolve().parents[1]
 SITE = "https://justvoxel.org"
 REPO = "https://github.com/home-server-project/justvoxel"
 RAW = "https://raw.githubusercontent.com/home-server-project/justvoxel"
-FILES = ("index.html", "style.css", "install.css", "script.js", "guide.js", "robots.txt", ".nojekyll", "CNAME")
+HOMEPAGE_LOCALES = (
+    "en", "fr-CA", "fr-FR", "de", "pl", "pt-BR", "es-419", "es-ES", "it", "nl",
+    "sv", "nb", "da", "tr", "id", "uk", "ru", "zh-Hans", "zh-Hant", "ja", "ko",
+)
+FILES = (
+    "index.html", "style.css", "install.css", "script.js", "i18n.js", "guide.js",
+    "robots.txt", ".nojekyll", "CNAME",
+    *(f"locales/{locale}.json" for locale in HOMEPAGE_LOCALES),
+)
 DOCS = "/docs/"
 RELEASES = "/releases/"
 IMAGE_SUFFIXES = {".avif", ".gif", ".ico", ".jpeg", ".jpg", ".png", ".webp"}
@@ -396,6 +404,63 @@ class PageReferences(HTMLParser):
                 self.links.append(attributes["content"])
 
 
+class HomepageTranslationKeys(HTMLParser):
+    def __init__(self, content):
+        super().__init__()
+        self.keys = set()
+        self.feed(content)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if name.startswith("data-i18n") or name == "data-gallery-title-key":
+                if not value or not value.strip():
+                    raise ValueError(f"Empty homepage translation binding: {name}")
+                self.keys.update(value.split())
+
+
+def validate_homepage_translations(root):
+    expected = {f"{locale}.json" for locale in HOMEPAGE_LOCALES}
+    actual = {path.name for path in (root / "locales").glob("*.json") if path.is_file()}
+    if actual != expected:
+        raise ValueError(
+            f"Invalid homepage locale inventory; missing: {sorted(expected - actual)}, "
+            f"unexpected: {sorted(actual - expected)}"
+        )
+    keys = HomepageTranslationKeys((root / "index.html").read_text(encoding="utf-8")).keys
+    if not keys:
+        raise ValueError("No homepage translation bindings")
+
+    def unique_entries(pairs):
+        entries = {}
+        for key, value in pairs:
+            if key in entries:
+                raise ValueError(f"Duplicate translation key: {key}")
+            entries[key] = value
+        return entries
+
+    for name in sorted(expected):
+        try:
+            messages = json.loads(
+                (root / "locales" / name).read_text(encoding="utf-8"),
+                object_pairs_hook=unique_entries,
+            )
+        except ValueError as error:
+            raise ValueError(f"Invalid homepage dictionary {name}: {error}") from error
+        if not isinstance(messages, dict):
+            raise ValueError(f"Expected a JSON object in homepage dictionary {name}")
+        if messages.keys() != keys:
+            raise ValueError(
+                f"Invalid translation keys in {name}; missing: {sorted(keys - messages.keys())}, "
+                f"unexpected: {sorted(messages.keys() - keys)}"
+            )
+        for key, value in messages.items():
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"Invalid translation in {name} for {key}")
+        if messages["shots.enlarge"].count("{title}") != 1:
+            raise ValueError(f"Expected one {{title}} placeholder in {name} for shots.enlarge")
+
+
 def validate_site(output):
     pages = {
         page: PageReferences(page.read_text(encoding="utf-8")) for page in output.rglob("*.html")
@@ -436,6 +501,7 @@ def build(source_root, revision, releases_json, output):
     output = output.resolve()
     if output.exists():
         raise ValueError("Output must not already exist; use a new directory")
+    validate_homepage_translations(ROOT)
     source_root = source_root.resolve(strict=True)
     template = (ROOT / "templates/install.html").read_text(encoding="utf-8")
     releases = load_releases(releases_json)
@@ -452,6 +518,7 @@ def build(source_root, revision, releases_json, output):
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as directory:
         staging = Path(directory)
+        (staging / "locales").mkdir()
         for name in FILES:
             shutil.copy2(ROOT / name, staging / name)
         shutil.copytree(ROOT / "assets", staging / "assets")

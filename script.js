@@ -4,7 +4,6 @@
   if (!dialog || typeof dialog.showModal !== 'function') return;
   const links = [...document.querySelectorAll('[data-gallery]')]
     .sort((a, b) => Number(a.dataset.gallery) - Number(b.dataset.gallery));
-  const titles = ['Control Center', 'Minecraft Servers', 'Plugins & Mods', 'Simple setup', 'Advanced setup', 'Server migration', 'System & Minecraft Network', 'Remote access & integrations'];
   const image = document.getElementById('gallery-image');
   const caption = document.getElementById('gallery-caption');
   const counter = document.getElementById('gallery-counter');
@@ -15,9 +14,12 @@
     current = (index + links.length) % links.length;
     image.src = links[current].href;
     image.alt = links[current].querySelector('img').alt;
-    caption.textContent = titles[current];
+    caption.textContent = links[current].dataset.galleryTitle;
     counter.textContent = `${current + 1} / ${links.length}`;
   }
+  document.addEventListener('homepage-language-change', () => {
+    if (dialog.open) show(current);
+  });
   links.forEach((link, index) => link.addEventListener('click', event => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();

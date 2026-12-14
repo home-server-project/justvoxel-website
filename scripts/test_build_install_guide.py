@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import shutil
 import tempfile
 import unittest
 from html.parser import HTMLParser
@@ -15,6 +16,10 @@ REV = "a" * 40
 TEMPLATE = '<main id="{{MAIN_ID}}">{{NAVIGATION}}{{TOC}}{{CONTENT}}{{SOURCE}}</main>'
 DOCUMENT = "# JustVoxel\n\nGuide introduction.\n\n## Section\n\nGuide details.\n"
 ISO_URL = "https://sourceforge.net/projects/justvoxel/files/JustVoxel-x86_64.iso/download"
+EXPECTED_LOCALES = {
+    "en", "fr-CA", "fr-FR", "de", "pl", "pt-BR", "es-419", "es-ES", "it", "nl",
+    "sv", "nb", "da", "tr", "id", "uk", "ru", "zh-Hans", "zh-Hant", "ja", "ko",
+}
 PUBLIC_ROUTES = {
     "docs/INSTALLER.md": "/install/",
     "docs/VARIANTS.md": "/editions/",
@@ -114,6 +119,52 @@ class LinkAssertions(unittest.TestCase):
                 for attributes in anchors[href]:
                     self.assertNotIn("target", attributes)
                     self.assertNotIn("rel", attributes)
+
+
+class HomepageDictionaryTests(unittest.TestCase):
+    def test_locale_inventory_and_keys(self):
+        self.assertEqual(len(builder.HOMEPAGE_LOCALES), 21)
+        self.assertEqual(set(builder.HOMEPAGE_LOCALES), EXPECTED_LOCALES)
+        locale_dir = builder.ROOT / "locales"
+        self.assertEqual({path.stem for path in locale_dir.glob("*.json")}, EXPECTED_LOCALES)
+        builder.validate_homepage_translations(builder.ROOT)
+
+    def test_invalid_dictionaries_rejected(self):
+        for content, error in (
+            (None, "locale inventory"),
+            ("{", "Invalid homepage dictionary"),
+            ('{"meta.title": "a", "meta.title": "b"}', "Duplicate translation key"),
+            ("{}", "Invalid translation keys"),
+            ('["not a dictionary"]', "Expected a JSON object"),
+        ):
+            with self.subTest(content=content), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                shutil.copy2(builder.ROOT / "index.html", root / "index.html")
+                shutil.copytree(builder.ROOT / "locales", root / "locales")
+                dictionary = root / "locales" / "fr-CA.json"
+                if content is None:
+                    dictionary.unlink()
+                else:
+                    dictionary.write_text(content, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, error):
+                    builder.validate_homepage_translations(root)
+
+    def test_empty_translations_and_missing_gallery_placeholder_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shutil.copy2(builder.ROOT / "index.html", root / "index.html")
+            shutil.copytree(builder.ROOT / "locales", root / "locales")
+            dictionary = root / "locales" / "en.json"
+            messages = json.loads(dictionary.read_text(encoding="utf-8"))
+            for key, replacement, error in (
+                ("nav.download", " ", "Invalid translation"),
+                ("nav.download", None, "Invalid translation"),
+                ("shots.enlarge", "Enlarge screenshot", "placeholder"),
+            ):
+                with self.subTest(key=key, replacement=replacement):
+                    dictionary.write_text(json.dumps({**messages, key: replacement}), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, error):
+                        builder.validate_homepage_translations(root)
 
 
 class MarkdownTests(LinkAssertions):
@@ -251,6 +302,18 @@ class BuildTests(LinkAssertions):
         self.assertEqual(output_routes, expected)
         self.assertFalse(list(self.output.rglob("*.md")))
         self.assertFalse((self.output / "scripts").exists())
+        self.assertEqual(
+            (self.output / "i18n.js").read_bytes(), (builder.ROOT / "i18n.js").read_bytes()
+        )
+        self.assertEqual(
+            {path.stem for path in (self.output / "locales").glob("*.json")}, EXPECTED_LOCALES
+        )
+        for locale in EXPECTED_LOCALES:
+            path = Path("locales") / f"{locale}.json"
+            self.assertEqual((self.output / path).read_bytes(), (builder.ROOT / path).read_bytes())
+        for route in expected - {"/"}:
+            with self.subTest(route=route):
+                self.assert_homepage_i18n_absent(self.page(route))
         sitemap = ElementTree.parse(self.output / "sitemap.xml")
         urls = [element.text for element in sitemap.findall(".//{*}loc")]
         self.assertCountEqual(urls, [builder.SITE + route for route in expected])
@@ -267,9 +330,21 @@ class BuildTests(LinkAssertions):
         self.assertIn('id="get-the-iso"', self.page("/install/"))
         self.assertIn('id="physical-hardware-capability"', self.page("/editions/"))
         homepage = self.page("/")
-        for label, route in (("Installation guide", "install/"), ("Edition details", "editions/"),
-                             ("Release notes", "/releases/"), ("Documentation", "/docs/")):
-            self.assertIn(f'href="{route}">{label}</a>', homepage)
+        self.assertIn('<html lang="en">', homepage)
+        self.assertIn('<script src="i18n.js" defer></script>', homepage)
+        self.assertIn('id="language-picker" hidden', homepage)
+        self.assertIn('aria-controls="language-menu"', homepage)
+        self.assertIn('id="language-menu" role="menu"', homepage)
+        anchors = AnchorReferences(homepage).by_href
+        for key, route in (("download.install", "install/"), ("download.editions", "editions/"),
+                           ("download.releases", "/releases/"), ("footer.docs", "/docs/")):
+            self.assertIn(key, {attrs.get("data-i18n") for attrs in anchors[route]})
+        bindings = builder.HomepageTranslationKeys(homepage).keys
+        english = json.loads((self.output / "locales/en.json").read_text(encoding="utf-8"))
+        self.assertEqual(bindings, english.keys())
+        for key in ("meta.title", "meta.description", "meta.ogDescription", "nav.language",
+                    "hero.description", "security.warning", "shots.close", "footer.disclaimer"):
+            self.assertIn(key, bindings)
         self.assert_link_targets(
             homepage,
             external=(
@@ -278,7 +353,10 @@ class BuildTests(LinkAssertions):
                 "https://modrinth.com/", "https://hangar.papermc.io/", "https://www.curseforge.com/",
             ),
             same_tab=("#main", "#top", "#features", "#screenshots", "#download", "/docs/",
-                      "install/", "editions/", "/releases/"),
+                      "install/", "editions/", "/releases/", "/docs/server-software/",
+                      "/docs/plugin-workspace/", "/docs/minecraft-network/", "/docs/migration/",
+                      "/docs/networking/", "/docs/ai-api-connections/", "/docs/system/",
+                      "/docs/security/", "/docs/webui/"),
         )
         gallery = {
             attrs["data-gallery"]: href
@@ -292,8 +370,15 @@ class BuildTests(LinkAssertions):
         self.assertEqual(gallery, {
             str(index): f"assets/screenshots/{name}.webp" for index, name in enumerate(screenshots)
         })
+        self.assertEqual(homepage.count('data-i18n-gallery="shots.enlarge"'), len(screenshots))
+        self.assertEqual(homepage.count('data-gallery-title-key="shots.'), len(screenshots))
+        self.assertEqual(homepage.count('data-i18n-alt="shots.'), len(screenshots))
         self.assert_link_targets(homepage, same_tab=gallery.values())
         self.assertIn("No published releases yet.", self.page("/releases/"))
+
+    def assert_homepage_i18n_absent(self, page):
+        for marker in ("i18n.js", "language-picker", "language-toggle", "language-menu", "data-i18n"):
+            self.assertNotIn(marker, page)
 
     def test_document_navigation(self):
         self.build()
@@ -367,7 +452,9 @@ class BuildTests(LinkAssertions):
         )
         sitemap = (self.output / "sitemap.xml").read_text(encoding="utf-8")
         for item in (stable, latest, older):
-            self.assertIn(f'{builder.SITE}/releases/{item["tag_name"]}/', sitemap)
+            route = f'/releases/{item["tag_name"]}/'
+            self.assertIn(builder.SITE + route, sitemap)
+            self.assert_homepage_i18n_absent(self.page(route))
         self.assertNotIn("/releases/draft/", sitemap)
 
     def test_missing_or_invalid_source_prevents_artifact(self):
