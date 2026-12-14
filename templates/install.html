@@ -6,40 +6,38 @@
   <meta name="theme-color" content="#101719">
   <title>{{TITLE}} | JustVoxel</title>
   <meta name="description" content="{{DESCRIPTION}}">
-  <link rel="canonical" href="https://justvoxel.org/{{SLUG}}/">
-  <link rel="icon" type="image/png" href="../assets/logo.png">
-  <link rel="stylesheet" href="../style.css">
-  <link rel="stylesheet" href="../install.css">
-  <script src="../guide.js" defer></script>
+  <link rel="canonical" href="https://justvoxel.org{{ROUTE}}">
+  <link rel="icon" type="image/png" href="/assets/logo.png">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/install.css">
+  <script src="/guide.js" defer></script>
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
+  <a class="skip" href="#{{MAIN_ID}}">Skip to content</a>
   <header class="site-header">
     <div class="wrap header-inner">
-      <a class="brand" href="../" aria-label="JustVoxel home"><img src="../assets/logo.png" width="28" height="28" alt=""><span>Just<span class="brand-accent">Voxel</span></span></a>
+      <a class="brand" href="/" aria-label="JustVoxel home"><img src="/assets/logo.png" width="28" height="28" alt=""><span>Just<span class="brand-accent">Voxel</span></span></a>
       <nav aria-label="Main navigation">
-        <a href="../#features">Features</a>
-        <a href="../#screenshots">Screenshots</a>
-        <a href="https://github.com/home-server-project/justvoxel/tree/main/docs">Docs <span aria-hidden="true">↗</span></a>
+        <a href="/#features">Features</a>
+        <a href="/#screenshots">Screenshots</a>
+        <a href="/docs/">Docs</a>
         <a href="https://github.com/home-server-project/justvoxel" class="nav-github">GitHub <span aria-hidden="true">↗</span></a>
       </nav>
-      <a class="button button-small button-primary nav-download" href="../#download">Download</a>
+      <a class="button button-small button-primary nav-download" href="/#download">Download</a>
     </div>
   </header>
-  <main id="main" class="wrap guide-layout">
+  <main id="{{MAIN_ID}}" class="wrap guide-layout">
     <div class="guide-sidebar">
-      <a class="text-link" href="../#download">← Back to downloads</a>
-      <nav class="guide-toc" aria-label="On this page">
-        <p class="eyebrow">ON THIS PAGE</p>
-        {{TOC}}
-      </nav>
+      <a class="text-link" href="/#download">← Back to downloads</a>
+      {{NAVIGATION}}
+      {{TOC}}
     </div>
     <article class="guide-content" aria-label="{{TITLE}}">
-      <p class="eyebrow">JUSTVOXEL DOCUMENTATION</p>
+      <p class="eyebrow">{{EYEBROW}}</p>
       {{CONTENT}}
-      <aside class="guide-source fine">Automatically built from the canonical <a href="{{SOURCE_URL}}">{{SOURCE_NAME}}</a> · Source revision <a href="{{COMMIT_URL}}"><code>{{SHORT_SHA}}</code></a>.</aside>
+      {{SOURCE}}
     </article>
   </main>
-  <footer class="site-footer"><div class="wrap"><div class="footer-top"><a class="brand" href="../"><img src="../assets/logo.png" width="28" height="28" alt=""><span>Just<span class="brand-accent">Voxel</span></span></a><div class="footer-links"><a href="https://github.com/home-server-project">Home Server Project</a><a href="https://github.com/home-server-project/justvoxel/tree/main/docs">Documentation</a><a href="https://github.com/home-server-project/justvoxel/blob/main/LICENSE">Apache 2.0</a><a href="https://github.com/home-server-project/justvoxel/blob/main/SECURITY.md">Security</a></div></div><p class="disclaimer">NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</p></div></footer>
+  <footer class="site-footer"><div class="wrap"><div class="footer-top"><a class="brand" href="/"><img src="/assets/logo.png" width="28" height="28" alt=""><span>Just<span class="brand-accent">Voxel</span></span></a><div class="footer-links"><a href="https://github.com/home-server-project">Home Server Project</a><a href="/docs/">Documentation</a><a href="https://github.com/home-server-project/justvoxel/blob/main/LICENSE">Apache 2.0</a><a href="/docs/security/">Security</a></div></div><p class="disclaimer">NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</p></div></footer>
 </body>
 </html>

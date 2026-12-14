@@ -1,7 +1,15 @@
 (() => {
   'use strict';
+  function headingId(hash) {
+    try {
+      const id = decodeURIComponent(hash.slice(1));
+      return document.getElementById(id)?.dataset.heading || id;
+    } catch {
+      return '';
+    }
+  }
   const sections = [...document.querySelectorAll('.guide-toc a[href^="#"]')]
-    .map(link => ({link, heading: document.getElementById(link.hash.slice(1))}))
+    .map(link => ({link, heading: document.getElementById(headingId(link.hash))}))
     .filter(section => section.heading);
   if (!sections.length) return;
 
@@ -10,7 +18,8 @@
   let anchorReached = false;
   let frame = 0;
   function trackHash(hash) {
-    anchor = sections.find(section => section.link.hash === hash) || null;
+    const id = headingId(hash);
+    anchor = sections.find(section => section.heading.id === id) || null;
     anchorReached = false;
   }
   function select(section) {
