@@ -2,6 +2,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -13,6 +14,7 @@ spec.loader.exec_module(builder)
 REV = "a" * 40
 TEMPLATE = '<main id="{{MAIN_ID}}">{{NAVIGATION}}{{TOC}}{{CONTENT}}{{SOURCE}}</main>'
 DOCUMENT = "# JustVoxel\n\nGuide introduction.\n\n## Section\n\nGuide details.\n"
+ISO_URL = "https://sourceforge.net/projects/justvoxel/files/JustVoxel-x86_64.iso/download"
 PUBLIC_ROUTES = {
     "docs/INSTALLER.md": "/install/",
     "docs/VARIANTS.md": "/editions/",
@@ -83,9 +85,40 @@ def release(tag, published, *, draft=False, prerelease=False, body=RELEASE_BODY)
     }
 
 
-class MarkdownTests(unittest.TestCase):
+class AnchorReferences(HTMLParser):
+    def __init__(self, content):
+        super().__init__()
+        self.by_href = {}
+        self.feed(content)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            attributes = dict(attrs)
+            if "href" in attributes:
+                self.by_href.setdefault(attributes["href"], []).append(attributes)
+
+
+class LinkAssertions(unittest.TestCase):
+    def assert_link_targets(self, content, *, external=(), same_tab=()):
+        anchors = AnchorReferences(content).by_href
+        for href in external:
+            with self.subTest(href=href):
+                self.assertIn(href, anchors)
+                for attributes in anchors[href]:
+                    self.assertEqual(attributes.get("target"), "_blank")
+                    self.assertEqual(attributes.get("rel"), "noopener noreferrer")
+        for href in same_tab:
+            with self.subTest(href=href):
+                self.assertIn(href, anchors)
+                for attributes in anchors[href]:
+                    self.assertNotIn("target", attributes)
+                    self.assertNotIn("rel", attributes)
+
+
+class MarkdownTests(LinkAssertions):
     def test_markdown_and_links(self):
-        markdown = DOCUMENT + """
+        markdown = DOCUMENT + f"""
 > **Do not erase.**
 
 1. First
@@ -108,7 +141,11 @@ mjust
 [line reference](https://github.com/home-server-project/justvoxel/blob/main/docs/INSTALLER.md#L5)
 [license](../LICENSE)
 [issue](https://github.com/home-server-project/justvoxel/issues/1)
-[download](https://sourceforge.net/projects/justvoxel/files/JustVoxel-x86_64.iso/download)
+[download]({ISO_URL})
+[HTTP resource](http://example.org/guide)
+[Protocol-relative resource](//example.org/guide)
+[JustVoxel](https://justvoxel.org/docs/)
+[Contact](mailto:contact@example.org)
 """
         value = builder.render(markdown, REV, TEMPLATE)
         parsed = builder.PageReferences(value)
@@ -116,16 +153,20 @@ mjust
                     '<code class="language-sh">mjust', "<code>VM</code>"):
             with self.subTest(tag=tag):
                 self.assertIn(tag, value)
-        self.assertIn("/docs/security/", parsed.links)
-        self.assertIn("/docs/storage/#disks", parsed.links)
-        self.assertIn("/docs/server-software/#java", parsed.links)
-        self.assertIn("#section", parsed.links)
         self.assertIn("section", parsed.ids)
-        for source in ("docs/INSTALLER.md", "docs/INSTALLER-DESIGN.md", "README.md", "LICENSE"):
-            self.assertIn(f"{builder.REPO}/blob/{REV}/{source}", parsed.links)
-        self.assertIn(f"{builder.REPO}/blob/main/docs/INSTALLER.md#L5", parsed.links)
-        self.assertIn(f"{builder.REPO}/issues/1", parsed.links)
-        self.assertIn("https://sourceforge.net/projects/justvoxel/files/JustVoxel-x86_64.iso/download", parsed.links)
+        sources = ("docs/INSTALLER.md", "docs/INSTALLER-DESIGN.md", "README.md", "LICENSE")
+        self.assert_link_targets(
+            value,
+            external=(
+                *(f"{builder.REPO}/blob/{REV}/{source}" for source in sources),
+                f"{builder.REPO}/blob/main/docs/INSTALLER.md#L5", f"{builder.REPO}/issues/1",
+                ISO_URL, "http://example.org/guide", "//example.org/guide",
+            ),
+            same_tab=(
+                "/docs/security/", "/docs/storage/#disks", "/docs/server-software/#java", "#section",
+                "https://justvoxel.org/docs/", "mailto:contact@example.org",
+            ),
+        )
 
     def test_heading_slugs_and_legacy_anchors(self):
         value = builder.render(DOCUMENT + """
@@ -170,7 +211,7 @@ mjust
             builder.render(DOCUMENT, "main", TEMPLATE)
 
 
-class BuildTests(unittest.TestCase):
+class BuildTests(LinkAssertions):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -217,8 +258,10 @@ class BuildTests(unittest.TestCase):
             with self.subTest(route=route):
                 value = self.page(route)
                 self.assertIn(f'<link rel="canonical" href="{builder.SITE}{route}">', value)
-                self.assertIn(f"{builder.REPO}/blob/{REV}/{source}", value)
-                self.assertIn(f"{builder.REPO}/commit/{REV}", value)
+                self.assert_link_targets(value, external=(
+                    f"{builder.REPO}/blob/{REV}/{source}", f"{builder.REPO}/commit/{REV}",
+                    builder.REPO, "https://github.com/home-server-project", f"{builder.REPO}/blob/main/LICENSE",
+                ))
                 self.assertIn('src="/guide.js"', value)
                 self.assertNotIn("{{", value)
         self.assertIn('id="get-the-iso"', self.page("/install/"))
@@ -227,6 +270,29 @@ class BuildTests(unittest.TestCase):
         for label, route in (("Installation guide", "install/"), ("Edition details", "editions/"),
                              ("Release notes", "/releases/"), ("Documentation", "/docs/")):
             self.assertIn(f'href="{route}">{label}</a>', homepage)
+        self.assert_link_targets(
+            homepage,
+            external=(
+                ISO_URL, builder.REPO, f"{builder.REPO}/issues", "https://github.com/home-server-project",
+                f"{builder.REPO}/blob/main/LICENSE",
+                "https://modrinth.com/", "https://hangar.papermc.io/", "https://www.curseforge.com/",
+            ),
+            same_tab=("#main", "#top", "#features", "#screenshots", "#download", "/docs/",
+                      "install/", "editions/", "/releases/"),
+        )
+        gallery = {
+            attrs["data-gallery"]: href
+            for href, anchors in AnchorReferences(homepage).by_href.items()
+            for attrs in anchors if "data-gallery" in attrs
+        }
+        screenshots = (
+            "control-center", "minecraft-servers", "plugins-mods", "simple-setup", "advanced-setup",
+            "server-migration", "storage-network", "remote-access",
+        )
+        self.assertEqual(gallery, {
+            str(index): f"assets/screenshots/{name}.webp" for index, name in enumerate(screenshots)
+        })
+        self.assert_link_targets(homepage, same_tab=gallery.values())
         self.assertIn("No published releases yet.", self.page("/releases/"))
 
     def test_document_navigation(self):
@@ -238,8 +304,10 @@ class BuildTests(unittest.TestCase):
         self.assertIn('<a href="/docs/networking/">Networking</a>', value)
         self.assertIn('class="guide-selector-mobile"><summary>Documentation · Storage</summary>', value)
         self.assertIn('aria-label="On this page"', value)
-        self.assertIn('href="#section"', value)
-        self.assertIn(f'href="{builder.REPO}/tree/main/docs">Developer resources', value)
+        self.assert_link_targets(
+            value, external=(f"{builder.REPO}/tree/main/docs",),
+            same_tab=("/docs/storage/", "/docs/networking/", "#section", "/#download"),
+        )
         self.assertIn('href="/docs/" aria-current="page"', self.page("/docs/"))
 
     def test_cross_document_links_and_repository_images(self):
@@ -273,6 +341,7 @@ class BuildTests(unittest.TestCase):
         self.assertLess(value.index('href="/releases/v3-rc.1/"'), value.index('href="/releases/v2/"'))
         self.assertLess(value.index('href="/releases/v2/"'), value.index('href="/releases/v1/"'))
         self.assertIn('href="/releases/v3-rc.1/" aria-current="true"', value)
+        self.assert_link_targets(value, same_tab=("/releases/v3-rc.1/", "/releases/v2/", "/releases/v1/"))
         self.assertIn('<strong>Prerelease</strong>', value)
         self.assertIn('datetime="2026-12-13T12:00:00+00:00">2026-12-13</time>', value)
         self.assertFalse((self.output / "releases/draft").exists())
@@ -284,11 +353,18 @@ class BuildTests(unittest.TestCase):
             "<strong>HWS:</strong> 1.2.4",
             "<code>ghcr.io/home-server-project/justvoxel:stable-fixture</code>",
             "<code>sha256:1234abcd</code>", 'src="/assets/upstream/docs/images/example.png"',
-            "compare/v1...v2", f'href="{stable["html_url"]}"', "Original release on GitHub",
-            f'{builder.REPO}/blob/{REV}/docs/INSTALLER.md',
+            "Original release on GitHub",
         ):
             with self.subTest(fragment=fragment):
                 self.assertIn(fragment, stable_page)
+        self.assert_link_targets(
+            stable_page,
+            external=(
+                stable["html_url"], f"{builder.REPO}/actions/runs/49042563267", f"{builder.REPO}/commit/7717b60",
+                f"{builder.REPO}/compare/v1...v2", f"{builder.REPO}/blob/{REV}/docs/INSTALLER.md",
+            ),
+            same_tab=("/releases/v2/", "#build-metadata"),
+        )
         sitemap = (self.output / "sitemap.xml").read_text(encoding="utf-8")
         for item in (stable, latest, older):
             self.assertIn(f'{builder.SITE}/releases/{item["tag_name"]}/', sitemap)

@@ -25,6 +25,7 @@ FILES = ("index.html", "style.css", "install.css", "script.js", "guide.js", "rob
 DOCS = "/docs/"
 RELEASES = "/releases/"
 IMAGE_SUFFIXES = {".avif", ".gif", ".ico", ".jpeg", ".jpg", ".png", ".webp"}
+EXTERNAL_LINK_ATTRIBUTES = {"target": "_blank", "rel": "noopener noreferrer"}
 
 
 class Document(NamedTuple):
@@ -121,9 +122,22 @@ def load_releases(snapshot):
     return sorted(releases.values(), key=lambda release: (release.published, release.tag), reverse=True)
 
 
-def link(url, text, current=None):
-    state = f' aria-current="{current}"' if current else ""
-    return f'<a href="{html.escape(url)}"{state}>{html.escape(text)}</a>'
+def is_external_web_link(value):
+    url = urlsplit(value, scheme="https")
+    return (
+        url.scheme in ("http", "https") and url.hostname is not None
+        and url.hostname != urlsplit(SITE).hostname
+    )
+
+
+def link(url, text, current=None, *, code=False):
+    attributes = f' aria-current="{current}"' if current else ""
+    if is_external_web_link(url):
+        attributes += "".join(f' {name}="{value}"' for name, value in EXTERNAL_LINK_ATTRIBUTES.items())
+    label = html.escape(text)
+    if code:
+        label = f"<code>{label}</code>"
+    return f'<a href="{html.escape(url)}"{attributes}>{label}</a>'
 
 
 def document_navigation(current):
@@ -223,7 +237,11 @@ def rewrite_links(tokens, source, revision, assets, *, document):
             target = f"{REPO}/blob/{revision}/{quote(path)}"
         if target is not None:
             parts = urlsplit(target)
-            token.attrSet(attribute, urlunsplit((parts.scheme, parts.netloc, parts.path, url.query, url.fragment)))
+            value = urlunsplit((parts.scheme, parts.netloc, parts.path, url.query, url.fragment))
+            token.attrSet(attribute, value)
+        if not image and is_external_web_link(value):
+            for name, attr_value in EXTERNAL_LINK_ATTRIBUTES.items():
+                token.attrSet(name, attr_value)
 
 
 def bare_line_break(state, silent):
@@ -310,7 +328,8 @@ def render(markdown, revision, template, source="docs/INSTALLER.md", assets=None
     notes = (
         '<aside class="guide-source fine">Automatically built from the canonical '
         + link(f"{REPO}/blob/{revision}/{source}", posixpath.basename(source))
-        + f' · Source revision <a href="{REPO}/commit/{revision}"><code>{revision[:12]}</code></a>.</aside>'
+        + " · Source revision " + link(f"{REPO}/commit/{revision}", revision[:12], code=True)
+        + ".</aside>"
     )
     navigation = selector("Documentation", document_navigation(doc), doc.title)
     return render_page(template, doc.route, doc.title, f"{doc.title} for JustVoxel.", navigation,
