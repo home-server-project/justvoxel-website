@@ -24,13 +24,15 @@ jobs:
         uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Checkout canonical installer guide
+      - name: Checkout canonical documentation
         uses: actions/checkout@v6
         with:
           repository: home-server-project/justvoxel
           ref: main
           path: _upstream
-          sparse-checkout: docs/INSTALLER.md
+          sparse-checkout: |
+            docs/INSTALLER.md
+            docs/VARIANTS.md
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Set up Python
@@ -44,7 +46,7 @@ jobs:
       - name: Generate website
         run: |
           python scripts/build-install-guide.py \
-            --source _upstream/docs/INSTALLER.md \
+            --source-dir _upstream/docs \
             --revision "$(git -C _upstream rev-parse HEAD)" \
             --output _site
       - name: Upload Pages artifact

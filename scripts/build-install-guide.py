@@ -11,24 +11,30 @@ from markdown_it import MarkdownIt
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "https://github.com/home-server-project/justvoxel"
 RAW = "https://raw.githubusercontent.com/home-server-project/justvoxel"
-FILES = ("index.html", "style.css", "install.css", "script.js", "robots.txt", "sitemap.xml", ".nojekyll", "CNAME")
+FILES = ("index.html", "style.css", "install.css", "script.js", "guide.js", "robots.txt", "sitemap.xml", ".nojekyll", "CNAME")
+
+PAGES = {
+    "INSTALLER.md": ("install", "Installation guide", "Install JustVoxel VM or HWS using the official installer guide."),
+    "VARIANTS.md": ("editions", "Edition details", "Learn about the shared JustVoxel appliance and its VM and HWS capabilities."),
+}
 
 
-def render(markdown, revision, template):
+def render(markdown, revision, template, source_name="INSTALLER.md"):
+    page_slug, title, description = PAGES[source_name]
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("Expected an exact upstream commit SHA")
     if not markdown.strip() or len(markdown.encode("utf-8")) > 512 * 1024:
-        raise ValueError("Missing or oversized installer guide")
+        raise ValueError("Missing or oversized documentation source")
     md = MarkdownIt("commonmark", {"html": False}).enable("table")
     # Raw HTML is escaped; do not render active content supplied by Markdown.
     env = {}
     tokens = md.parse(markdown, env)
     if not tokens or tokens[0].type != "heading_open" or tokens[0].tag != "h1":
-        raise ValueError("Installer guide must begin with a level-one heading")
+        raise ValueError("Documentation must begin with a level-one heading")
     if not any(t.type == "paragraph_open" for t in tokens):
-        raise ValueError("Installer guide has no body content")
-    source_url = f"{REPO}/blob/{revision}/docs/INSTALLER.md"
-    image_base = f"{RAW}/{revision}/docs/INSTALLER.md"
+        raise ValueError("Documentation has no body content")
+    source_url = f"{REPO}/blob/{revision}/docs/{source_name}"
+    image_base = f"{RAW}/{revision}/docs/{source_name}"
     headings = []
     used = set()
     for i, token in enumerate(tokens):
@@ -61,13 +67,15 @@ def render(markdown, revision, template):
             elif not parsed.scheme:
                 child.attrSet(attr, urljoin(image_base if attr == "src" else source_url, value))
     if not headings:
-        raise ValueError("Installer guide has no sections")
+        raise ValueError("Documentation has no sections")
     toc_entries = []
     for tag, slug, name in headings:
         css_class = ' class="subheading"' if tag == "h3" else ""
         toc_entries.append(f'<li{css_class}><a href="#{html.escape(slug, quote=True)}">{html.escape(name)}</a></li>')
     toc = '<ul>' + ''.join(toc_entries) + '</ul>'
     values = {
+        "TITLE": html.escape(title, quote=True), "DESCRIPTION": html.escape(description, quote=True),
+        "SLUG": page_slug, "SOURCE_NAME": html.escape(source_name, quote=True),
         "TOC": toc, "CONTENT": md.renderer.render(tokens, md.options, env),
         "SOURCE_URL": html.escape(source_url, quote=True),
         "COMMIT_URL": f"{REPO}/commit/{revision}", "SHORT_SHA": revision[:12],
@@ -76,25 +84,33 @@ def render(markdown, revision, template):
     return re.sub(r"\{\{([A-Z_]+)\}\}", lambda match: values[match[1]], template)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, required=True)
-    parser.add_argument("--revision", required=True)
-    parser.add_argument("--output", type=Path, default=ROOT / "_site")
-    args = parser.parse_args()
-    output = args.output.resolve()
+def build(source_dir, revision, output):
+    output = output.resolve()
     if output.exists():
-        parser.error("Output must not already exist; use a new directory")
-    rendered = render(args.source.read_text(encoding="utf-8"), args.revision,
-                      (ROOT / "templates/install.html").read_text(encoding="utf-8"))
+        raise ValueError("Output must not already exist; use a new directory")
+    template = (ROOT / "templates/install.html").read_text(encoding="utf-8")
+    rendered = {
+        page[0]: render((source_dir / source_name).read_text(encoding="utf-8"), revision, template, source_name)
+        for source_name, page in PAGES.items()
+    }
     # The artifact is an allowlist, not the repository or upstream checkout.
     output.mkdir(parents=True)
     for name in FILES:
         shutil.copy2(ROOT / name, output / name)
     shutil.copytree(ROOT / "assets", output / "assets")
-    (output / "install").mkdir()
-    (output / "install/index.html").write_text(rendered, encoding="utf-8")
-    print(f"Built {output} from JustVoxel commit {args.revision}")
+    for slug, content in rendered.items():
+        (output / slug).mkdir()
+        (output / slug / "index.html").write_text(content, encoding="utf-8")
+    print(f"Built {output} from JustVoxel commit {revision}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-dir", type=Path, required=True)
+    parser.add_argument("--revision", required=True)
+    parser.add_argument("--output", type=Path, default=ROOT / "_site")
+    args = parser.parse_args()
+    build(args.source_dir, args.revision, args.output)
 
 
 if __name__ == "__main__":

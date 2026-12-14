@@ -1,5 +1,6 @@
 import importlib.util
 import unittest
+import tempfile
 from pathlib import Path
 from html.parser import HTMLParser
 
@@ -54,6 +55,43 @@ class BuildTests(unittest.TestCase):
                 builder.render(value, REV, TEMPLATE)
         with self.assertRaises(ValueError):
             builder.render('# Install\n\nIntro\n\n## Step\n\nText', 'main', TEMPLATE)
+
+    def test_build_both_pages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            source = base / 'docs'
+            source.mkdir()
+            for name in builder.PAGES:
+                (source / name).write_text(f'# {name}\n\nIntro.\n\n## Section\n\n[storage](STORAGE.md)', encoding='utf-8')
+            output = base / 'site'
+            builder.build(source, REV, output)
+            for name, (slug, title, _) in builder.PAGES.items():
+                value = (output / slug / 'index.html').read_text(encoding='utf-8')
+                self.assertIn(f'<title>{title} | JustVoxel</title>', value)
+                self.assertIn(f'https://justvoxel.org/{slug}/', value)
+                self.assertIn(f'{builder.REPO}/blob/{REV}/docs/{name}', value)
+                self.assertIn(f'{builder.REPO}/blob/{REV}/docs/STORAGE.md', value)
+                self.assertIn(f'>{name}</a>', value)
+                self.assertIn('src="../guide.js"', value)
+                self.assertIn('href="#section"', value)
+                self.assertNotIn('{{', value)
+            self.assertTrue((output / 'guide.js').is_file())
+            self.assertIn('href="editions/">Edition details</a>', (output / 'index.html').read_text())
+            self.assertIn('https://justvoxel.org/editions/', (output / 'sitemap.xml').read_text())
+            self.assertFalse((output / 'scripts').exists())
+
+    def test_invalid_second_source_prevents_build(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            (base / 'INSTALLER.md').write_text('# Install\n\nIntro.\n\n## Step\n\nText', encoding='utf-8')
+            output = base / 'site'
+            with self.assertRaises(FileNotFoundError):
+                builder.build(base, REV, output)
+            self.assertFalse(output.exists())
+            (base / 'VARIANTS.md').write_text('404: Not Found', encoding='utf-8')
+            with self.assertRaises(ValueError):
+                builder.build(base, REV, output)
+            self.assertFalse(output.exists())
 
 if __name__ == '__main__':
     unittest.main()
